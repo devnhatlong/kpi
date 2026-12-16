@@ -416,7 +416,13 @@ export class TeamReportCommendationService implements OnModuleInit {
     return box === 'LEAD'
       ? { ...leadInboxFilter(actor.id, status), ...month }
       : {
-          participants: { $elemMatch: { userId: actor.id, role: box } },
+          // Tab "Theo dõi" gom cả Phối hợp lẫn Nhận để biết.
+          participants: {
+            $elemMatch: {
+              userId: actor.id,
+              role: { $in: ['INFORM', 'COORDINATE'] },
+            },
+          },
           status: status ? status : { $ne: 'DRAFT' },
           ...month,
         };
@@ -480,7 +486,11 @@ export class TeamReportCommendationService implements OnModuleInit {
         count(this.inboxFilter(actor, 'LEAD', 'PENDING', query.periodMonth)),
         count({
           participants: {
-            $elemMatch: { userId: actor.id, role: 'INFORM', seenAt: null },
+            $elemMatch: {
+              userId: actor.id,
+              role: { $in: ['INFORM', 'COORDINATE'] },
+              seenAt: null,
+            },
           },
           status: { $ne: 'DRAFT' },
           ...(query.periodMonth ? { periodMonth: query.periodMonth } : {}),
