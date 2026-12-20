@@ -221,12 +221,38 @@ export async function exportTeamReportToWord(input: TeamReportExportInput) {
     }
 
     const entry = entryKeysOf(group.template);
-    group.rows.forEach((row, index) => {
+    /* Bản gộp nhiều đơn vị: xếp các việc CÙNG đội / tổ liền nhau (đơn vị theo
+       thứ tự xuất hiện đầu tiên, trong mỗi đơn vị giữ thứ tự cũ), STT đánh lại
+       theo thứ tự mới - rồi cột Đội / Tổ gộp dọc từng đơn vị (user chốt). */
+    const ordered = multiUnit
+      ? (() => {
+          const byUnit = new Map<string, typeof group.rows>();
+          for (const row of group.rows) {
+            const key = String(row.departmentId ?? row.departmentName ?? "");
+            byUnit.set(key, [...(byUnit.get(key) ?? []), row]);
+          }
+          return [...byUnit.values()].flat();
+        })()
+      : group.rows;
+    const unitOf = (index: number) =>
+      String(ordered[index]?.departmentId ?? ordered[index]?.departmentName ?? "");
+    ordered.forEach((row, index) => {
+      const runStart = index === 0 || unitOf(index - 1) !== unitOf(index);
+      let run = 1;
+      while (runStart && index + run < ordered.length) {
+        if (unitOf(index + run) !== unitOf(index)) break;
+        run += 1;
+      }
       tableRows.push(
         new TableRow({
           children: [
-            ...(multiUnit
-              ? [cell(row.departmentName ?? "", w[0]!, { size: SIZE })]
+            ...(multiUnit && runStart
+              ? [
+                  cell(row.departmentName ?? "", w[0]!, {
+                    size: SIZE,
+                    rowSpan: run,
+                  }),
+                ]
               : []),
             ...visible.map((column, colIndex) =>
               cell(
