@@ -22,7 +22,7 @@ import { slugify } from "@/features/team-report/excel";
 /*
   Khung chung cho các bản xuất WORD A4 NGANG (biểu dương / phê bình, thẩm
   định...): chữ Times New Roman, ô có viền và căn giữa dọc (cùng quy ước Excel),
-  dòng tiêu đề cột lặp lại đầu mỗi trang.
+  tiêu đề cột chỉ in một lần ở đầu bảng.
 */
 
 export { AlignmentType, TableRow };
@@ -65,10 +65,14 @@ export const text = (
     size?: number;
     align?: Align;
     spaceAfter?: number;
+    keepNext?: boolean;
+    pageBreakBefore?: boolean;
   } = {},
 ) =>
   new Paragraph({
     alignment: opts.align ?? AlignmentType.CENTER,
+    keepNext: opts.keepNext,
+    pageBreakBefore: opts.pageBreakBefore,
     spacing: { after: opts.spaceAfter ?? 0 },
     // Giữ xuống dòng người dùng gõ trong ô nội dung.
     children: value.split(/\r?\n/).map(
@@ -116,6 +120,8 @@ export const cell = (
         : undefined,
     children: [
       text(String(value), {
+        // Dòng tiêu đề dính với dòng kế - không bị bỏ lại một mình cuối trang.
+        keepNext: opts.head,
         bold: opts.head || opts.bold,
         size: opts.size ?? SIZE_TABLE,
         align:
@@ -132,9 +138,9 @@ export const table = (widths: number[], rows: TableRow[]) =>
     rows,
   });
 
-/** Dòng tiêu đề cột - lặp lại đầu mỗi trang. */
+/** Dòng tiêu đề cột - chỉ in MỘT lần ở đầu bảng, không lặp lại mỗi trang (user chốt). */
 export const headRow = (cells: TableCell[]) =>
-  new TableRow({ tableHeader: true, cantSplit: true, children: cells });
+  new TableRow({ cantSplit: true, children: cells });
 
 /** Khối ký tên không viền: mỗi phần tử là một cột chữ ký (dòng đầu, cuối đậm). */
 export const signatureTable = (columns: string[][]) => {

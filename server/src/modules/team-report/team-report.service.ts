@@ -62,6 +62,7 @@ import {
 } from './team-report-adjustment-routing.service';
 import {
   departmentLabels,
+  departmentLevelCode,
   relabelPopulated,
 } from './team-report.department-label';
 import {
@@ -3060,8 +3061,10 @@ export class TeamReportService {
       chỗ khác vẫn đem nó đi so và đi lọc - đúng cái bẫy đã làm hỏng vài chỗ
       trước đây. Người duyệt cần biết đang đọc bản của ai, nên phải có tên.
     */
-    const names = await departmentLabels(this.departmentModel, [
-      summary.departmentId,
+    const [names, levelCode] = await Promise.all([
+      departmentLabels(this.departmentModel, [summary.departmentId]),
+      // Cấp của đơn vị lập - bản in gọi đơn vị con là "Đội" (phòng) hay "Tổ" (xã).
+      departmentLevelCode(this.departmentModel, summary.departmentId),
     ]);
     return {
       message: 'OK',
@@ -3071,6 +3074,7 @@ export class TeamReportService {
         department: {
           id: String(summary.departmentId),
           name: names.get(String(summary.departmentId)) ?? '',
+          levelCode,
         },
         /** Vai của người xem: client dựa vào đây để khoá chấm / duyệt. */
         viewerRole,

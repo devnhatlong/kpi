@@ -55,6 +55,27 @@ export async function departmentLabels(
   return new Map(rows.map((row) => [String(row._id), labelOf(row)]));
 }
 
+/** Mã cấp của một đơn vị ("PHONG", "XA", "PHUONG"...) - rỗng khi không tìm thấy. */
+export async function departmentLevelCode(
+  departmentModel: Model<any>,
+  id: IdLike,
+): Promise<string> {
+  if (!id) return '';
+  const [row] = await departmentModel.aggregate<{ code?: string }>([
+    { $match: { _id: new Types.ObjectId(String(id)) } },
+    {
+      $lookup: {
+        from: 'departmentlevels',
+        localField: 'levelId',
+        foreignField: '_id',
+        as: 'level',
+      },
+    },
+    { $project: { code: { $first: '$level.code' } } },
+  ]);
+  return row?.code ?? '';
+}
+
 /**
  * Thay tên đơn vị đã populate ở `departmentId` của từng dòng bằng nhãn đầy đủ.
  * Chỉ sửa bản trả về client - không ai `save()` các dòng danh sách này.

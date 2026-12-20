@@ -612,8 +612,11 @@ export function recallTeamReportSummary(
 
 export type TeamReportSummaryDetail = {
   summary: TeamReportSummary;
-  /** Đơn vị lập bản - server trả riêng vì `summary.departmentId` không populate. */
-  department?: { id: string; name: string };
+  /**
+   * Đơn vị lập bản - server trả riêng vì `summary.departmentId` không populate.
+   * `levelCode`: cấp ("PHONG", "XA"...) - bản in gọi đơn vị con "Đội" hay "Tổ".
+   */
+  department?: { id: string; name: string; levelCode?: string };
   templates: Record<string, TeamReportTemplate>;
   catalogs: TeamReportCatalogs;
   /** Điểm từng trục, do server tính theo công thức khai trong mẫu. */

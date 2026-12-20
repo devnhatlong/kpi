@@ -97,6 +97,7 @@ import {
 import { EvidenceCell } from "@/features/team-report/components/evidence-cell";
 import { TeamReportCriteriaPreview } from "@/features/team-report/components/team-report-criteria-preview";
 import { exportTeamReportToExcel } from "@/features/team-report/excel";
+import { exportTeamReportToWord } from "@/features/team-report/team-report-word";
 import {
   DAY_STATUS_CLASS,
   RECALL_BUTTON_CLASS,
@@ -700,10 +701,12 @@ export function TeamReportSummaryPanel({
     điểm trục đều đã có sẵn trong `detail`, gọi lại chỉ để nhận đúng thứ đang
     cầm - và có nguy cơ file khác với thứ vừa đọc trên màn.
   */
-  const exportExcel = async () => {
+  const exportFile = async (format: "EXCEL" | "WORD") => {
     setExporting(true);
     try {
-      await exportTeamReportToExcel({
+      await (format === "WORD"
+        ? exportTeamReportToWord
+        : exportTeamReportToExcel)({
         title: summary.title,
         /* Tên tệp kèm đơn vị: cấp trên tải về hàng chục bản cùng kỳ, tên giống
            hệt nhau thì mở ra mới biết của ai. */
@@ -727,9 +730,20 @@ export function TeamReportSummaryPanel({
         templates,
         axisScores,
         criteria,
+        // Phòng chia thành đội, cấp xã chia thành tổ.
+        unitColumnLabel:
+          detail.department?.levelCode &&
+          detail.department.levelCode !== "PHONG"
+            ? "Tổ"
+            : "Đội",
       });
     } catch (error) {
-      toast.error(getApiErrorMessage(error, "Không xuất được file Excel."));
+      toast.error(
+        getApiErrorMessage(
+          error,
+          `Không xuất được file ${format === "WORD" ? "Word" : "Excel"}.`,
+        ),
+      );
     } finally {
       setExporting(false);
     }
@@ -1165,10 +1179,17 @@ export function TeamReportSummaryPanel({
                     in ra đọc soát trước khi trình, bản đã duyệt là thứ đem nộp. */}
                 <DropdownMenuItem
                   disabled={exporting || !summary.rows.length}
-                  onSelect={() => void exportExcel()}
+                  onSelect={() => void exportFile("EXCEL")}
                 >
                   <FileDown className="size-4" aria-hidden="true" />
                   Xuất Excel
+                </DropdownMenuItem>
+                <DropdownMenuItem
+                  disabled={exporting || !summary.rows.length}
+                  onSelect={() => void exportFile("WORD")}
+                >
+                  <FileDown className="size-4" aria-hidden="true" />
+                  Xuất Word (A4 ngang)
                 </DropdownMenuItem>
                 {canDelete ? (
                   <>

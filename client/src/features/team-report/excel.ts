@@ -32,7 +32,7 @@ import {
   không dùng được vào việc gì.
 */
 
-type PlacedCell = {
+export type PlacedCell = {
   label: string;
   row: number;
   col: number;
@@ -47,7 +47,7 @@ type PlacedCell = {
  * ô - nên phát lại đúng thuật toán xếp chỗ của nó: duyệt từng dòng, đặt ô vào
  * cột trống đầu tiên rồi đánh dấu vùng đã chiếm.
  */
-function placeHeaderCells(
+export function placeHeaderCells(
   columns: FormTemplateColumn[],
   groups: FormHeaderGroup[],
   colOffset: number,
@@ -97,7 +97,7 @@ function placeHeaderCells(
 }
 
 /** Cột nào của mẫu đang giữ ba ô khai ở giai đoạn 1. */
-type EntryKeys = { title?: string; product?: string; deadline?: string };
+export type EntryKeys = { title?: string; product?: string; deadline?: string };
 
 /**
  * Dò ba cột đó theo ĐÚNG luật của `entryColumnKeys` bên `types.ts`.
@@ -105,7 +105,7 @@ type EntryKeys = { title?: string; product?: string; deadline?: string };
  * Không gọi thẳng hàm kia vì nó chỉ trả một tập khoá, mà ở đây cần biết khoá
  * nào là tên việc, khoá nào là sản phẩm để điền bù cho đúng ô.
  */
-function entryKeysOf(template: TeamReportTemplate | null): EntryKeys {
+export function entryKeysOf(template: TeamReportTemplate | null): EntryKeys {
   const visible = (template?.columns ?? []).filter(
     (column) =>
       column.visible && column.semanticKey !== "stt" && !column.autoValue,
@@ -135,7 +135,7 @@ function entryKeysOf(template: TeamReportTemplate | null): EntryKeys {
  * Ô số ghi xuống dưới dạng SỐ: ghi chuỗi thì Excel căn trái, không cộng được, và
  * người nhận không dùng lại được ô đó trong công thức nào.
  */
-function cellValue(
+export function cellValue(
   row: TeamReportDayRow,
   column: FormTemplateColumn,
   ordinal: number,
@@ -185,7 +185,7 @@ function cellValue(
 }
 
 /** Công thức điểm trục viết bằng ký hiệu và bằng số thật - khớp bảng trên màn. */
-function formulaText(
+export function formulaText(
   formula: TeamReportFormula,
   ratio: number | null,
   maxScore: number,
@@ -285,13 +285,137 @@ export type TeamReportExportInput = {
   axisScores: TeamReportAxisScore[];
   /** Bảng A của bản tổng hợp - in TRƯỚC các trục và cộng vào tổng điểm. */
   criteria?: TeamReportSummaryCriteria | null;
+  /** Tên cột đơn vị con khi bản gộp nhiều đơn vị: "Đội" (phòng) / "Tổ" (xã). */
+  unitColumnLabel?: string;
 };
 
 /** Cột in của bảng A: bỏ ghi chú quản trị khai sẵn - đó là chữ hướng dẫn, không phải số chấm. */
-function criteriaColumnsOf(criteria: TeamReportSummaryCriteria | null) {
+export function criteriaColumnsOf(criteria: TeamReportSummaryCriteria | null) {
   return (criteria?.template?.columns ?? []).filter(
     (column) => column.visible && column.semanticKey !== "criterion_note",
   );
+}
+
+export const visibleOf = (template: TeamReportTemplate | null) =>
+  (template?.columns ?? []).filter((column) => column.visible);
+
+/** Bản gộp việc của nhiều đội - phải in thêm cột "Đội". Suy từ chính dữ liệu. */
+export const isMultiUnit = (rows: TeamReportDayRow[]) =>
+  new Set(rows.map((row) => String(row.departmentId ?? "")).filter(Boolean))
+    .size > 1;
+
+/** Gom dòng theo TRỤC, kèm điểm trục và mẫu (phiên bản mới nhất trong nhóm). */
+export function axisGroupsOf(
+  rows: TeamReportDayRow[],
+  templates: Record<string, TeamReportTemplate>,
+  axisScores: TeamReportAxisScore[],
+) {
+  const byAxis = new Map<string, TeamReportDayRow[]>();
+  for (const row of rows) {
+    const key = refId(row.axisId) || "";
+    byAxis.set(key, [...(byAxis.get(key) ?? []), row]);
+  }
+  return [...byAxis.entries()].map(([axisId, axisRows]) => {
+    const score = axisScores.find((item) => item.axisId === axisId) ?? null;
+    const templateKey =
+      score?.templateKey ||
+      axisRows
+        .filter((row) => row.formTemplateId)
+        .map((row) => `${row.formTemplateId}:${row.formTemplateVersion ?? 1}`)
+        .sort()
+        .pop() ||
+      "";
+    return {
+      axisName: axisRows[0]?.axisName || "Chưa gắn trục",
+      rows: axisRows,
+      score,
+      template: templates[templateKey] ?? null,
+    };
+  });
+}
+
+/** Giá trị một ô của bảng A. */
+export function criteriaCellValue(
+  row: TeamReportSummaryCriteria["rows"][number],
+  rowIndex: number,
+  column: FormTemplateColumn,
+): string | number {
+  const raw = row.fieldValues?.[column.key];
+  return column.semanticKey === "stt"
+    ? rowIndex + 1
+    : column.semanticKey === "criterion"
+      ? row.criterionName
+      : column.semanticKey === "criterion_max_score"
+        ? row.maxScore
+        : column.dataType === "boolean"
+          ? String(raw ?? "") === "1"
+            ? "x"
+            : ""
+          : column.dataType === "number" &&
+              raw !== undefined &&
+              raw !== "" &&
+              Number.isFinite(Number(String(raw).replace(",", ".")))
+            ? Number(String(raw).replace(",", "."))
+            : String(raw ?? "");
+}
+
+/**
+ * Các dòng của "BẢNG ĐIỂM": khối A, từng trục, rồi dòng TỔNG (total = true).
+ * Cột thứ 3 là tỉ lệ dạng số 0..1 (hoặc chữ khi chưa chấm).
+ */
+export function scoreTableLines(
+  criteria: TeamReportSummaryCriteria | null,
+  axisScores: TeamReportAxisScore[],
+): Array<{ cells: Array<string | number>; total?: boolean }> {
+  const lines: Array<{ cells: Array<string | number>; total?: boolean }> = [];
+  const criteriaScored = Boolean(
+    criteria?.saved && criteria.total !== null && criteria.scoredRows > 0,
+  );
+  if (criteria) {
+    lines.push({
+      cells: [
+        "Khối A · Tiêu chí chung",
+        `${criteria.scoredRows}/${criteria.rows.length} tiêu chí`,
+        criteriaScored && criteria.max > 0
+          ? (criteria.total ?? 0) / criteria.max
+          : "chưa chấm",
+        criteriaScored ? (criteria.total ?? 0) : "",
+        criteria.max,
+      ],
+    });
+  }
+  for (const axis of axisScores) {
+    lines.push({
+      cells: [
+        axis.axisName,
+        axis.taskCount,
+        axis.axisScore === null ? "chưa chấm được" : axis.axisScore,
+        axis.convertedScore === null ? "" : axis.convertedScore,
+        axis.maxScore,
+      ],
+    });
+  }
+  // Tổng = bảng A + các trục bảng B, đúng công thức server chốt lúc trình.
+  const scored =
+    criteriaScored || axisScores.some((axis) => axis.convertedScore !== null);
+  const total =
+    (criteria?.total ?? 0) +
+    axisScores.reduce((sum, axis) => sum + (axis.convertedScore ?? 0), 0);
+  const max =
+    (criteria?.max ?? 0) +
+    axisScores.reduce((sum, axis) => sum + axis.maxScore, 0);
+  lines.push({
+    total: true,
+    cells: [
+      "TỔNG ĐIỂM",
+      axisScores.reduce((sum, axis) => sum + axis.taskCount, 0),
+      // Chưa trục nào chấm được thì để trống, KHÔNG ghi 0 - hai chuyện khác hẳn.
+      scored && max > 0 ? total / max : "",
+      scored ? total : "",
+      max,
+    ],
+  });
+  return lines;
 }
 
 /**
@@ -318,37 +442,9 @@ export async function exportTeamReportToExcel(input: TeamReportExportInput) {
 
   /* Bản của phòng gộp việc nhiều đội thì phải nói rõ dòng nào của ai. Suy từ
      chính dữ liệu, không từ màn gọi ra. */
-  const multiUnit =
-    new Set(rows.map((row) => String(row.departmentId ?? "")).filter(Boolean))
-      .size > 1;
+  const multiUnit = isMultiUnit(rows);
 
-  const groups = (() => {
-    const byAxis = new Map<string, TeamReportDayRow[]>();
-    for (const row of rows) {
-      const key = refId(row.axisId) || "";
-      byAxis.set(key, [...(byAxis.get(key) ?? []), row]);
-    }
-    return [...byAxis.entries()].map(([axisId, axisRows]) => {
-      const score = axisScores.find((item) => item.axisId === axisId) ?? null;
-      const templateKey =
-        score?.templateKey ||
-        axisRows
-          .filter((row) => row.formTemplateId)
-          .map((row) => `${row.formTemplateId}:${row.formTemplateVersion ?? 1}`)
-          .sort()
-          .pop() ||
-        "";
-      return {
-        axisName: axisRows[0]?.axisName || "Chưa gắn trục",
-        rows: axisRows,
-        score,
-        template: templates[templateKey] ?? null,
-      };
-    });
-  })();
-
-  const visibleOf = (template: TeamReportTemplate | null) =>
-    (template?.columns ?? []).filter((column) => column.visible);
+  const groups = axisGroupsOf(rows, templates, axisScores);
 
   /** Số cột thật của một khối, kể cả cột "Đội" chèn thêm. */
   const unitOffset = multiUnit ? 1 : 0;
@@ -426,24 +522,7 @@ export async function exportTeamReportToExcel(input: TeamReportExportInput) {
       criteria.rows.forEach((row, rowIndex) => {
         criteriaColumns.forEach((column, index) => {
           const cell = sheet.getCell(cursor, index + 1);
-          const raw = row.fieldValues?.[column.key];
-          cell.value =
-            column.semanticKey === "stt"
-              ? rowIndex + 1
-              : column.semanticKey === "criterion"
-                ? row.criterionName
-                : column.semanticKey === "criterion_max_score"
-                  ? row.maxScore
-                  : column.dataType === "boolean"
-                    ? String(raw ?? "") === "1"
-                      ? "x"
-                      : ""
-                    : column.dataType === "number" &&
-                        raw !== undefined &&
-                        raw !== "" &&
-                        Number.isFinite(Number(String(raw).replace(",", ".")))
-                      ? Number(String(raw).replace(",", "."))
-                      : String(raw ?? "");
+          cell.value = criteriaCellValue(row, rowIndex, column);
           cell.alignment = {
             vertical: "middle",
             wrapText: true,
@@ -511,7 +590,7 @@ export async function exportTeamReportToExcel(input: TeamReportExportInput) {
           sheet.mergeCells(headerTop, 1, headerTop + headerRows - 1, 1);
         }
         const unitHead = sheet.getCell(headerTop, 1);
-        unitHead.value = "Đội";
+        unitHead.value = input.unitColumnLabel ?? "Đội";
         unitHead.font = { bold: true };
         unitHead.alignment = {
           horizontal: "center",
@@ -670,23 +749,15 @@ export async function exportTeamReportToExcel(input: TeamReportExportInput) {
     });
     cursor += 1;
 
-    const criteriaScored = Boolean(
-      criteria?.saved && criteria.total !== null && criteria.scoredRows > 0,
-    );
-    if (criteria) {
-      const cells: Array<string | number> = [
-        "Khối A · Tiêu chí chung",
-        `${criteria.scoredRows}/${criteria.rows.length} tiêu chí`,
-        criteriaScored && criteria.max > 0
-          ? (criteria.total ?? 0) / criteria.max
-          : "chưa chấm",
-        criteriaScored ? (criteria.total ?? 0) : "",
-        criteria.max,
-      ];
-      cells.forEach((value, index) => {
+    for (const line of scoreTableLines(criteria, axisScores)) {
+      line.cells.forEach((value, index) => {
         const cell = sheet.getCell(cursor, index + 1);
         cell.value = value;
         if (index === 2 && typeof value === "number") cell.numFmt = "0.00%";
+        if (line.total) {
+          cell.font = { bold: true };
+          cell.fill = FOOTER_FILL;
+        }
         cell.alignment = {
           vertical: "middle",
           horizontal: index === 0 ? undefined : "center",
@@ -695,59 +766,6 @@ export async function exportTeamReportToExcel(input: TeamReportExportInput) {
       });
       cursor += 1;
     }
-
-    for (const axis of axisScores) {
-      const cells: Array<string | number> = [
-        axis.axisName,
-        axis.taskCount,
-        axis.axisScore === null ? "chưa chấm được" : axis.axisScore,
-        axis.convertedScore === null ? "" : axis.convertedScore,
-        axis.maxScore,
-      ];
-      cells.forEach((value, index) => {
-        const cell = sheet.getCell(cursor, index + 1);
-        cell.value = value;
-        if (index === 2 && typeof value === "number") cell.numFmt = "0.00%";
-        cell.alignment = {
-          vertical: "middle",
-          horizontal: index === 0 ? undefined : "center",
-        };
-        setOutlineBorder(cell);
-      });
-      cursor += 1;
-    }
-
-    // Tổng = bảng A + các trục bảng B, đúng công thức server chốt lúc trình.
-    const scored =
-      criteriaScored ||
-      axisScores.some((axis) => axis.convertedScore !== null);
-    const total =
-      (criteria?.total ?? 0) +
-      axisScores.reduce((sum, axis) => sum + (axis.convertedScore ?? 0), 0);
-    const max =
-      (criteria?.max ?? 0) +
-      axisScores.reduce((sum, axis) => sum + axis.maxScore, 0);
-    const totals: Array<string | number> = [
-      "TỔNG ĐIỂM",
-      axisScores.reduce((sum, axis) => sum + axis.taskCount, 0),
-      // Chưa trục nào chấm được thì để trống, KHÔNG ghi 0 - hai chuyện khác hẳn.
-      scored && max > 0 ? total / max : "",
-      scored ? total : "",
-      max,
-    ];
-    totals.forEach((value, index) => {
-      const cell = sheet.getCell(cursor, index + 1);
-      cell.value = value;
-      if (index === 2 && typeof value === "number") cell.numFmt = "0.00%";
-      cell.font = { bold: true };
-      cell.alignment = {
-        vertical: "middle",
-        horizontal: index === 0 ? undefined : "center",
-      };
-      cell.fill = FOOTER_FILL;
-      setOutlineBorder(cell);
-    });
-    cursor += 1;
   }
 
   /* Phần cuối phụ lục y như bản giấy: hai dòng kết luận, rồi hai khối ký
