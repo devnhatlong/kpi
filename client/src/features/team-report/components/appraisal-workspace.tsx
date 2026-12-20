@@ -3,6 +3,7 @@
 import { useMemo, useState } from "react";
 import {
   Check,
+  ChevronDown,
   ChevronLeft,
   ChevronRight,
   Undo2,
@@ -51,6 +52,13 @@ import {
   exportAppraisalToExcel,
   type AppraisalExportInput,
 } from "@/features/team-report/appraisal-excel";
+import { exportAppraisalToWord } from "@/features/team-report/appraisal-word";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
 import { getApiErrorMessage } from "@/lib/api-client";
 import {
   TEAM_REPORT_RATINGS,
@@ -84,6 +92,49 @@ type UnitActions = {
   sendBlocker: (unit: AppraisalUnit) => string | null;
 };
 type Mode = "UNIT" | "TABLE";
+
+type ExportFormat = "EXCEL" | "WORD";
+
+/** Nút xuất kèm menu chọn Excel / Word (A4 ngang). */
+function ExportMenu({
+  children,
+  disabled,
+  small,
+  onExport,
+}: {
+  children: React.ReactNode;
+  disabled?: boolean;
+  small?: boolean;
+  onExport: (format: ExportFormat) => void;
+}) {
+  return (
+    <DropdownMenu>
+      <DropdownMenuTrigger asChild>
+        <Button
+          type="button"
+          variant="outline"
+          size={small ? "sm" : undefined}
+          className={small ? "h-8 bg-background" : "bg-background"}
+          disabled={disabled}
+        >
+          {children}
+          <ChevronDown
+            className={small ? "size-3.5" : "size-4"}
+            aria-hidden="true"
+          />
+        </Button>
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="end">
+        <DropdownMenuItem onSelect={() => onExport("EXCEL")}>
+          Xuất Excel
+        </DropdownMenuItem>
+        <DropdownMenuItem onSelect={() => onExport("WORD")}>
+          Xuất Word (A4 ngang)
+        </DropdownMenuItem>
+      </DropdownMenuContent>
+    </DropdownMenu>
+  );
+}
 
 const fmt = (value: number | null | undefined) =>
   value === null || value === undefined ? "-" : formatScore(value);
@@ -143,16 +194,25 @@ export function AppraisalWorkspace({
 
   /* Xuất ĐÚNG thứ đang thấy trên màn - kể cả thay đổi chưa lưu: người dùng
      bấm xuất là muốn bản in khớp cái họ đang nhìn. */
-  const runExport = async (picked: AppraisalUnit[], single: boolean) => {
+  const runExport = async (
+    picked: AppraisalUnit[],
+    single: boolean,
+    format: ExportFormat,
+  ) => {
     if (!exportInfo) return;
     setExporting(true);
     try {
-      await exportAppraisalToExcel(
+      await (format === "WORD" ? exportAppraisalToWord : exportAppraisalToExcel)(
         { ...exportInfo, criteria, units: picked, selfClaims },
         { single },
       );
     } catch (error) {
-      toast.error(getApiErrorMessage(error, "Không xuất được Excel."));
+      toast.error(
+        getApiErrorMessage(
+          error,
+          `Không xuất được ${format === "WORD" ? "Word" : "Excel"}.`,
+        ),
+      );
     } finally {
       setExporting(false);
     }
@@ -333,12 +393,9 @@ export function AppraisalWorkspace({
             ]}
           />
           {exportInfo ? (
-            <Button
-              type="button"
-              variant="outline"
-              className="bg-background"
+            <ExportMenu
               disabled={exporting}
-              onClick={() => void runExport(units, false)}
+              onExport={(format) => void runExport(units, false, format)}
             >
               {exporting ? (
                 <Loader2
@@ -349,7 +406,7 @@ export function AppraisalWorkspace({
                 <FileDown className="size-4" aria-hidden="true" />
               )}
               Xuất tổng hợp
-            </Button>
+            </ExportMenu>
           ) : null}
         </div>
       </div>
@@ -543,7 +600,7 @@ export function AppraisalWorkspace({
               }
               onExport={
                 exportInfo && !exporting
-                  ? () => void runExport([selected.unit], true)
+                  ? (format) => void runExport([selected.unit], true, format)
                   : undefined
               }
             />
@@ -1022,8 +1079,8 @@ function UnitEditor({
   onPrev?: () => void;
   onNext?: () => void;
   positionLabel: string;
-  /** Xuất riêng đơn vị này ra Excel. */
-  onExport?: () => void;
+  /** Xuất riêng đơn vị này ra Excel / Word. */
+  onExport?: (format: ExportFormat) => void;
 }) {
   const totals = appraisalTotals(unit);
   const set = (patch: Partial<AppraisalUnit>) =>
@@ -1230,17 +1287,10 @@ function UnitEditor({
             <ChevronRight className="size-4" />
           </Button>
           {onExport ? (
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              className="h-8 bg-background"
-              onClick={onExport}
-              title="Xuất riêng đơn vị này ra Excel"
-            >
+            <ExportMenu small onExport={onExport}>
               <FileDown className="size-3.5" aria-hidden="true" />
               Xuất riêng
-            </Button>
+            </ExportMenu>
           ) : null}
           {onRemove ? (
             <Button

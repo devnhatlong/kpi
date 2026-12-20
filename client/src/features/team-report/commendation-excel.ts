@@ -153,15 +153,8 @@ function writeSheet(
   ]);
   cursor += 1;
 
-  // Nhóm theo danh mục, cộng nhóm cũ chỉ còn trong dữ liệu (danh mục đổi sau).
-  const groups = input.criteria.map((item) => ({ ...item }));
-  for (const row of input.praises) {
-    if (row.itemId && !groups.some((group) => group.id === row.itemId)) {
-      groups.push({ id: row.itemId, name: row.itemName });
-    }
-  }
-  groups.forEach((group, index) => {
-    const rows = input.praises.filter((row) => row.itemId === group.id);
+  groupPraisesByCriteria(input.criteria, input.praises).forEach((group, index) => {
+    const rows = group.rows;
     const count = Math.max(1, rows.length);
     const top = cursor;
     for (let i = 0; i < count; i += 1) {
@@ -308,6 +301,61 @@ export type CommendationAdvancedRow = {
 };
 
 /**
+ * Gom nội dung theo đơn vị và xếp thứ tự (dùng chung cho Excel và Word).
+ *
+ * Thứ tự (user chốt 2026-10-19): KHÔNG có dòng tên khối - thứ tự cây đơn vị
+ * đã ngầm xếp theo khối. Hai nhóm liền nhau, TT đánh liên tục: 1) đơn vị CÓ
+ * nội dung, 2) đơn vị KHÔNG có nội dung (mỗi đơn vị một dòng trống, không
+ * gộp). Trong mỗi nhóm giữ thứ tự cây, riêng PV01 luôn đứng đầu nhóm. Đơn vị
+ * có nội dung mà không còn trong cây (đã tắt / đổi cấp) xếp cuối nhóm 1.
+ */
+export function groupAdvancedRows(
+  units: CommendationUnitOrder[],
+  rows: CommendationAdvancedRow[],
+): Array<{
+  unit: { id: string; label: string };
+  items: CommendationAdvancedRow[];
+}> {
+  const byUnit = new Map<string, CommendationAdvancedRow[]>();
+  for (const row of rows) {
+    byUnit.set(row.departmentId, [...(byUnit.get(row.departmentId) ?? []), row]);
+  }
+  const known = new Set(units.map((unit) => unit.id));
+  const tree = [
+    ...units.filter((unit) => unit.label === "PV01"),
+    ...units.filter((unit) => unit.label !== "PV01"),
+  ].map((unit) => ({ id: unit.id, label: unit.label }));
+  const strays = [...byUnit.keys()]
+    .filter((id) => !known.has(id))
+    .map((id) => ({ id, label: byUnit.get(id)![0]!.departmentLabel }));
+  return [
+    ...tree.filter((unit) => byUnit.has(unit.id)),
+    ...strays,
+    ...tree.filter((unit) => !byUnit.has(unit.id)),
+  ].map((unit) => ({ unit, items: byUnit.get(unit.id) ?? [] }));
+}
+
+/**
+ * Gom dòng biểu dương theo nhóm nội dung đúng thứ tự danh mục, cộng nhóm cũ
+ * chỉ còn trong dữ liệu (danh mục đổi sau). Dùng chung cho Excel và Word.
+ */
+export function groupPraisesByCriteria(
+  criteria: Array<{ id: string; name: string }>,
+  praises: CommendationExportRow[],
+) {
+  const groups = criteria.map((item) => ({ ...item }));
+  for (const row of praises) {
+    if (row.itemId && !groups.some((group) => group.id === row.itemId)) {
+      groups.push({ id: row.itemId, name: row.itemName });
+    }
+  }
+  return groups.map((group) => ({
+    ...group,
+    rows: praises.filter((row) => row.itemId === group.id),
+  }));
+}
+
+/**
  * Xuất NÂNG CAO - một loại mỗi file (biểu dương HOẶC phê bình), theo yêu cầu
  * PV01 (user chốt 2026-10-19):
  * - Bỏ cột nhóm nội dung; mỗi ĐƠN VỊ một dòng riêng (dòng nêu nhiều đơn vị
@@ -422,37 +470,8 @@ export async function exportCommendationsAdvanced(input: {
       setOutlineBorder(cell);
     };
 
-    // ------------------------------------------- gom nội dung theo đơn vị
-    const byUnit = new Map<string, CommendationAdvancedRow[]>();
-    for (const row of rows) {
-      byUnit.set(row.departmentId, [
-        ...(byUnit.get(row.departmentId) ?? []),
-        row,
-      ]);
-    }
-    /* Thứ tự (user chốt 2026-10-19): KHÔNG có dòng tên khối - thứ tự cây đơn
-       vị đã ngầm xếp theo khối. Hai nhóm liền nhau, TT đánh liên tục:
-       1) đơn vị CÓ nội dung, 2) đơn vị KHÔNG có nội dung (mỗi đơn vị một dòng
-       trống, không gộp). Trong mỗi nhóm giữ thứ tự cây, riêng PV01 luôn đứng
-       đầu nhóm. Đơn vị có nội dung mà không còn trong cây (đã tắt / đổi cấp)
-       xếp cuối nhóm 1. */
-    const known = new Set(input.units.map((unit) => unit.id));
-    const tree = [
-      ...input.units.filter((unit) => unit.label === "PV01"),
-      ...input.units.filter((unit) => unit.label !== "PV01"),
-    ].map((unit) => ({ id: unit.id, label: unit.label }));
-    const strays = [...byUnit.keys()]
-      .filter((id) => !known.has(id))
-      .map((id) => ({ id, label: byUnit.get(id)![0]!.departmentLabel }));
-    const ordered = [
-      ...tree.filter((unit) => byUnit.has(unit.id)),
-      ...strays,
-      ...tree.filter((unit) => !byUnit.has(unit.id)),
-    ];
-
     let cursor = headRow + 1;
-    ordered.forEach((unit, index) => {
-      const items = byUnit.get(unit.id) ?? [];
+    groupAdvancedRows(input.units, rows).forEach(({ unit, items }, index) => {
       const lines = Math.max(1, items.length);
       for (let i = 0; i < lines; i += 1) {
         const item = items[i];

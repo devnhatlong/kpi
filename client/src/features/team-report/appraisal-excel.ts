@@ -27,7 +27,7 @@ import { formatScore } from "@/features/team-report/types";
   Số ghi xuống dạng SỐ để Excel căn phải và dùng lại được trong công thức.
 */
 
-const COLUMNS = [
+export const COLUMNS = [
   { title: "TT", width: 5 },
   { title: "Đơn vị", width: 18 },
   { title: "Tổng điểm tự chấm", width: 11 },
@@ -101,7 +101,7 @@ function groupsOf(unit: AppraisalUnit, criteria: AppraisalCriterion[]) {
 const scoreCell = (value: number | null | undefined) =>
   value === null || value === undefined ? "" : value;
 
-function monthLabel(periodMonth: string) {
+export function monthLabel(periodMonth: string) {
   const [y, m] = periodMonth.split("-");
   return `${m}/${y}`;
 }
@@ -110,7 +110,7 @@ function monthLabel(periodMonth: string) {
  * Ô xếp loại: CHỈ mức đề xuất. Lý do / ghi chú xếp loại là để xem trên phần
  * mềm, không đưa lên bản in.
  */
-function ratingText(unit: AppraisalUnit) {
+export function ratingText(unit: AppraisalUnit) {
   return unit.proposedRating;
 }
 
@@ -136,18 +136,23 @@ function styleBody(
   setOutlineBorder(cell);
 }
 
-/** Ghi khối dòng của một đơn vị bắt đầu ở `top`; trả dòng kế tiếp. */
-function writeUnit(
-  sheet: ExcelJS.Worksheet,
-  top: number,
-  ordinal: number,
+export type AppraisalPrintGroup = {
+  label: string;
+  claim: string;
+  bonuses: AppraisalUnit["bonuses"];
+  penalties: AppraisalUnit["penalties"];
+};
+
+/**
+ * Các nhóm tiêu chí in ra của một đơn vị (dùng chung cho Excel và Word): nhãn
+ * kèm trần điểm, ô tự nhận, dòng cộng / trừ đã bỏ dòng trống; dòng trừ chưa
+ * gắn tiêu chí gom vào "Trừ điểm khác".
+ */
+export function appraisalPrintGroups(
   unit: AppraisalUnit,
   criteria: AppraisalCriterion[],
   claims: Record<string, AppraisalSelfClaim> = {},
-) {
-  const totals = appraisalTotals(unit);
-  let cursor = top;
-
+): AppraisalPrintGroup[] {
   const groups: Array<{
     label: string;
     claim: string;
@@ -184,8 +189,22 @@ function writeUnit(
       penalties: loose,
     });
   }
+  return groups;
+}
 
-  for (const group of groups) {
+/** Ghi khối dòng của một đơn vị bắt đầu ở `top`; trả dòng kế tiếp. */
+function writeUnit(
+  sheet: ExcelJS.Worksheet,
+  top: number,
+  ordinal: number,
+  unit: AppraisalUnit,
+  criteria: AppraisalCriterion[],
+  claims: Record<string, AppraisalSelfClaim> = {},
+) {
+  const totals = appraisalTotals(unit);
+  let cursor = top;
+
+  for (const group of appraisalPrintGroups(unit, criteria, claims)) {
     const lines = Math.max(1, group.bonuses.length, group.penalties.length);
     // Tiêu chí và "đơn vị tự nhận" gộp dọc suốt các dòng của tiêu chí.
     for (const [col, value] of [
@@ -304,7 +323,8 @@ export async function exportAppraisalToExcel(
   banner(
     2,
     [
-      input.teamName ? `Đơn vị thẩm định: ${input.teamName}` : "",
+      /* Bản tổng không ghi tên đội lập - chỉ bản riêng ghi. */
+      only && input.teamName ? `Đơn vị thẩm định: ${input.teamName}` : "",
       only ? `Đơn vị được thẩm định: ${only.departmentName}` : "",
       input.statusLabel ?? "",
     ]
@@ -374,7 +394,7 @@ export async function exportAppraisalToExcel(
   const buffer = await workbook.xlsx.writeBuffer();
   const name = only
     ? `tham-dinh-${month}-${only.shortName || only.departmentName}`
-    : `tham-dinh-${month}-${input.teamName}`;
+    : `tham-dinh-${month}-tong-hop`;
   saveAs(
     new Blob([buffer], {
       type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",

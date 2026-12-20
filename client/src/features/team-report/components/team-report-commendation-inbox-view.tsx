@@ -46,8 +46,14 @@ import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
+  DropdownMenuLabel,
+  DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
+import {
+  exportCommendationsAdvancedWord,
+  exportCommendationsCombinedWord,
+} from "@/features/team-report/commendation-word";
 import {
   MonthSwitcher,
   useCurrentMonth,
@@ -78,6 +84,13 @@ const STATUS_TEXT: Record<Exclude<StatusBox, "">, string> = {
   PENDING: "Chờ duyệt",
   APPROVED: "Đã duyệt",
   RETURNED: "Đã trả lại",
+};
+
+type ExportFormat = "EXCEL" | "WORD";
+
+const FORMAT_TEXT: Record<ExportFormat, string> = {
+  EXCEL: "Excel",
+  WORD: "Word",
 };
 
 const monthLabel = (month: string) => {
@@ -129,7 +142,7 @@ export function TeamReportCommendationInboxView() {
 
   /* Xuất TẤT CẢ đơn vị đang hiện theo bộ lọc (hộp + trạng thái), không chỉ
      trang đang thấy - server trả đủ dòng từng bảng. */
-  const exportAll = async () => {
+  const exportAll = async (format: ExportFormat) => {
     setExporting(true);
     try {
       const { criteria, sheets } = await fetchCommendationInboxExport({
@@ -141,7 +154,9 @@ export function TeamReportCommendationInboxView() {
         toast.info("Không có bảng nào để xuất.");
         return;
       }
-      await exportCommendationsCombined({
+      await (format === "WORD"
+        ? exportCommendationsCombinedWord
+        : exportCommendationsCombined)({
         criteria,
         scopeLabel: `Tổng hợp các đơn vị${status ? ` · ${STATUS_TEXT[status]}` : ""
           }`,
@@ -153,7 +168,9 @@ export function TeamReportCommendationInboxView() {
         })),
       });
     } catch (err) {
-      toast.error(getApiErrorMessage(err, "Không xuất được Excel."));
+      toast.error(
+        getApiErrorMessage(err, `Không xuất được ${FORMAT_TEXT[format]}.`),
+      );
     } finally {
       setExporting(false);
     }
@@ -161,7 +178,10 @@ export function TeamReportCommendationInboxView() {
 
   /* Xuất nâng cao: tách mỗi dòng theo TỪNG đơn vị được nêu tên, server trả
      kèm thứ tự đơn vị theo khối của cây đơn vị. */
-  const exportAdvanced = async (kind: "PRAISE" | "CRITICISM") => {
+  const exportAdvanced = async (
+    kind: "PRAISE" | "CRITICISM",
+    format: ExportFormat,
+  ) => {
     setExporting(true);
     try {
       const { units, sheets } = await fetchCommendationInboxExport({
@@ -173,7 +193,9 @@ export function TeamReportCommendationInboxView() {
         toast.info("Không có bảng nào để xuất.");
         return;
       }
-      await exportCommendationsAdvanced({
+      await (format === "WORD"
+        ? exportCommendationsAdvancedWord
+        : exportCommendationsAdvanced)({
         kind,
         units,
         scopeLabel: `Tổng hợp các đơn vị${
@@ -198,7 +220,9 @@ export function TeamReportCommendationInboxView() {
         })),
       });
     } catch (err) {
-      toast.error(getApiErrorMessage(err, "Không xuất được Excel."));
+      toast.error(
+        getApiErrorMessage(err, `Không xuất được ${FORMAT_TEXT[format]}.`),
+      );
     } finally {
       setExporting(false);
     }
@@ -286,24 +310,38 @@ export function TeamReportCommendationInboxView() {
                 ),
               }))}
             />
-            <Button
-              type="button"
-              variant="outline"
-              className="bg-background"
-              disabled={exporting || !rows.length}
-              onClick={() => void exportAll()}
-              title="Xuất tất cả bảng đang hiện theo bộ lọc vào một file Excel"
-            >
-              {exporting ? (
-                <Loader2
-                  className="size-4 motion-safe:animate-spin"
-                  aria-hidden="true"
-                />
-              ) : (
-                <FileDown className="size-4" aria-hidden="true" />
-              )}
-              Xuất tổng hợp
-            </Button>
+            {/* Xuất TỔNG HỢP: tất cả bảng đang hiện theo bộ lọc, một file -
+                Excel hoặc Word (A4 ngang). */}
+            <DropdownMenu>
+              <DropdownMenuTrigger asChild>
+                <Button
+                  type="button"
+                  variant="outline"
+                  className="bg-background"
+                  disabled={exporting || !rows.length}
+                  title="Xuất tất cả bảng đang hiện theo bộ lọc vào một file"
+                >
+                  {exporting ? (
+                    <Loader2
+                      className="size-4 motion-safe:animate-spin"
+                      aria-hidden="true"
+                    />
+                  ) : (
+                    <FileDown className="size-4" aria-hidden="true" />
+                  )}
+                  Xuất tổng hợp
+                  <ChevronDown className="size-4" aria-hidden="true" />
+                </Button>
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="end">
+                <DropdownMenuItem onSelect={() => void exportAll("EXCEL")}>
+                  Xuất Excel
+                </DropdownMenuItem>
+                <DropdownMenuItem onSelect={() => void exportAll("WORD")}>
+                  Xuất Word (A4 ngang)
+                </DropdownMenuItem>
+              </DropdownMenuContent>
+            </DropdownMenu>
             {/* Xuất NÂNG CAO: một loại mỗi file, mỗi đơn vị một dòng, xếp
                 theo khối của cây đơn vị. */}
             <DropdownMenu>
@@ -320,13 +358,26 @@ export function TeamReportCommendationInboxView() {
                 </Button>
               </DropdownMenuTrigger>
               <DropdownMenuContent align="end">
+                <DropdownMenuLabel>Excel</DropdownMenuLabel>
                 <DropdownMenuItem
-                  onSelect={() => void exportAdvanced("PRAISE")}
+                  onSelect={() => void exportAdvanced("PRAISE", "EXCEL")}
                 >
                   1. Xuất biểu dương
                 </DropdownMenuItem>
                 <DropdownMenuItem
-                  onSelect={() => void exportAdvanced("CRITICISM")}
+                  onSelect={() => void exportAdvanced("CRITICISM", "EXCEL")}
+                >
+                  2. Xuất phê bình, chấn chỉnh
+                </DropdownMenuItem>
+                <DropdownMenuSeparator />
+                <DropdownMenuLabel>Word (A4 ngang)</DropdownMenuLabel>
+                <DropdownMenuItem
+                  onSelect={() => void exportAdvanced("PRAISE", "WORD")}
+                >
+                  1. Xuất biểu dương
+                </DropdownMenuItem>
+                <DropdownMenuItem
+                  onSelect={() => void exportAdvanced("CRITICISM", "WORD")}
                 >
                   2. Xuất phê bình, chấn chỉnh
                 </DropdownMenuItem>
